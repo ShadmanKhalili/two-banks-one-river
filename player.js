@@ -42,22 +42,26 @@
   const raster = (img, w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(img, 0, 0, w, h); return c; };
   const keep = img => window.createImageBitmap ? createImageBitmap(img).catch(() => img) : img;       // decoded once, so nothing is decoded in mid-flight
   const pics = {};
-  const ready = Promise.all([
-    load(small ? "assets/map-small.webp" : "assets/map.webp").then(async i => { pics.half = raster(i, 3200, 1800); pics.map = await keep(i); }), load("assets/close.webp").then(keep).then(i => pics.close = i),
-    load("assets/boat.webp").then(i => pics.boat = i), load("assets/herd.svg").then(i => pics.herd = raster(i, 1600, 900)), load("assets/face.svg").then(i => pics.face = raster(i, 2400, 1488))]);
+  // The light map comes first and the sharp one replaces it. If a picture is late or never comes, the shapes are drawn without it.
+  const get = (name, src, fit = keep) => load(src).then(fit).then(p => { pics[name] = p; warm(p); if (started && T === 1) draw(); });
+  const warm = p => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = .004; ctx.drawImage(p, 0, 0, 40, 24); ctx.restore(); };
+  const first5 = Promise.allSettled([get("half", "assets/map-small.webp"), get("close", "assets/close.webp"), get("boat", "assets/boat.webp"), get("herd", "assets/herd.svg", i => raster(i, 1600, 900)), get("face", "assets/face.svg", i => raster(i, 2400, 1488))]);
+  const ready = Promise.race([first5, new Promise(ok => setTimeout(ok, 5000))]);
+  if (!small) first5.then(() => get("map", "assets/map.webp")).catch(() => {});
 
   /* ---------- view: slide units to pixels ---------- */
   let vw = 0, vh = 0, dpr = 1, tall = false;
   function viewFor(i) {
     if (tall) { const [x, y, w] = FOCUS[i], s = Math.min(vw / w, vh / (w * .72)); return [vw / 2 - x * s, vh / 2 - y * s, s]; }
-    const bar = 52, s = Math.min(vw / SW, (vh - bar) / SH); return [(vw - SW * s) / 2, (vh - bar - SH * s) / 2, s];
+    const bar = 52, s = Math.min(vw / SW, (vh - bar) / SH), spare = vh - bar - SH * s; return [(vw - SW * s) / 2, i ? spare / 2 : Math.min(spare, Math.max(spare / 2, spare + bar - 130 * s)), s];   // the cover sits low, so its islands are not mirrored below
   }
   function resize() {
-    const side = innerHeight < 480 && innerWidth > innerHeight; tall = side || innerWidth / innerHeight < 1.12; root.classList.toggle("tall", tall); root.classList.toggle("side", side);
+    const side = innerHeight < 480 && innerWidth > innerHeight; tall = side || innerWidth / innerHeight < 1.22; root.classList.toggle("tall", tall); root.classList.toggle("side", side);
     const box = canvas.parentElement.getBoundingClientRect(); vw = box.width; vh = box.height; dpr = Math.min(devicePixelRatio || 1, 2, 2880 / vw);
     canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
-    const v = viewFor(now); stage.style.transform = tall ? "none" : `translate(${v[0]}px,${v[1]}px) scale(${v[2]})`; draw();
+    place(); draw();
   }
+  function place() { const v = viewFor(now); stage.style.transform = tall ? "none" : `translate(${v[0]}px,${v[1]}px) scale(${v[2]})`; }
 
   /* ---------- drawing ---------- */
   let now = 0, from = 0, T = 1, V = [0, 0, 1], C = slides[0].cam, extra = 1;
@@ -65,8 +69,9 @@
   const sx = x => V[0] + x * V[2], sy = y => V[1] + y * V[2];
   function shape(rings, X, Y, closed = true) { ctx.beginPath(); for (const r of rings) { r.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); if (closed) ctx.closePath(); } }
 
+  const pic = (p, ...at) => { if (p) ctx.drawImage(p, ...at); };
   function drawMap() {
-    const k = mk(), W = 6400 * k, H = 3600 * k, X = mx(0), Y = my(0), im = k * dpr <= .5 ? pics.half : pics.map, q = im.width / 6400;
+    const k = mk(), W = 6400 * k, H = 3600 * k, X = mx(0), Y = my(0), im = k * dpr <= .5 && pics.half || pics.map || pics.half, q = im ? im.width / 6400 : 1; if (!im) return;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {                 // mirrored copies, so a wide window never meets an edge
       const x = X + i * W, y = Y + j * H, l = Math.max(0, x), t = Math.max(0, y), r = Math.min(vw, x + W), b = Math.min(vh, y + H); if (r <= l || b <= t) continue;
       let u0 = (l - x) / k, u1 = (r - x) / k, v0 = (t - y) / k, v1 = (b - y) / k; ctx.save(); ctx.translate(l, t);
@@ -105,19 +110,19 @@
   }
 
   function draw() {
-    if (!pics.map) return; const A = slides[from], B = slides[now], t = T, f = from, n = now, dive = f + n === 7 && Math.abs(f - n) === 1;
+    const A = slides[from], B = slides[now], t = T, f = from, n = now, dive = f + n === 7 && Math.abs(f - n) === 1;
     const fly = path.at(inOut(t)); C = fly; const va = viewFor(f), vb = viewFor(n), e = inOut(t); V = va.map((x, i) => lerp(x, vb[i], e));
     const gone = 1 - part(t, 0, .34), come = part(t, dive ? .5 : .42, dive ? .8 : .8);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = DEEP; ctx.fillRect(0, 0, vw, vh); drawMap();
     // sharper drawing of the yellow field's corner, once the camera is close
-    const near = 1 - part(C[2], 900, 1700), k = mk(); if (near > 0) { ctx.globalAlpha = near; ctx.drawImage(pics.close, mx(1648), my(2389.8), 780 * k, 438.75 * k); }
+    const near = 1 - part(C[2], 900, 1700), k = mk(); if (near > 0) { ctx.globalAlpha = near; pic(pics.close, mx(1648), my(2389.8), 780 * k, 438.75 * k); }
     // town blocks that have been lent, lit from the river inwards
     const la = A.lent || 0, lb = B.lent || 0; if (la || lb) lent.forEach((r, i) => { const w = la === lb ? la : lerp(la, lb, out(part(t, .45 + i * .014, .7 + i * .014))); if (w > .004) { ctx.globalAlpha = w; ctx.fillStyle = SUN; shape([r], mx, my); ctx.fill(); } });
     // the yellow field and the cow
     const pa = A.plot && A.plot.u === "m" ? A.plot.a : 0, pb = B.plot && B.plot.u === "m" ? B.plot.a : 0, pl = lerp(pa, pb, e), src = [A, B].find(s => s.plot && s.plot.u === "m"); if (pl > .004) { ctx.globalAlpha = pl; ctx.fillStyle = SUN; shape([src.plot.p], mx, my); ctx.fill(); }
-    const cow = i => i === 3 ? 1 : 0, ha = dive ? (n === 4 ? 1 - part(t, .44, .62) : part(t, .38, .56)) : lerp(cow(f), cow(n), n === 3 ? part(t, .3, .6) : part(t, 0, .5)); if (ha > .004) { ctx.globalAlpha = ha; ctx.drawImage(pics.herd, mx(HERD[0]), my(HERD[1]), HERD[2] * k, HERD[3] * k); }
+    const cow = i => i === 3 ? 1 : 0, ha = dive ? (n === 4 ? 1 - part(t, .44, .62) : part(t, .38, .56)) : lerp(cow(f), cow(n), n === 3 ? part(t, .3, .6) : part(t, 0, .5)); if (ha > .004) { ctx.globalAlpha = ha; pic(pics.herd, mx(HERD[0]), my(HERD[1]), HERD[2] * k, HERD[3] * k); }
     // the boat
-    const ba = A.boat, bb = B.boat; if (ba || bb) { const p = ba || bb, q = bb || ba, w = ba && bb ? 1 : ba ? gone : part(t, .5, .9), L = lerp(p.w, q.w, e) * k; ctx.save(); ctx.globalAlpha = w; ctx.translate(mx(lerp(p.x, q.x, e)), my(lerp(p.y, q.y, e))); ctx.rotate(lerp(p.r, q.r, e) * Math.PI / 180); ctx.drawImage(pics.boat, -L / 2, -L * .2, L, L * .4); ctx.restore(); }
+    const ba = A.boat, bb = B.boat; if (ba || bb) { const p = ba || bb, q = bb || ba, w = ba && bb ? 1 : ba ? gone : part(t, .5, .9), L = lerp(p.w, q.w, e) * k; ctx.save(); ctx.globalAlpha = w; ctx.translate(mx(lerp(p.x, q.x, e)), my(lerp(p.y, q.y, e))); ctx.rotate(lerp(p.r, q.r, e) * Math.PI / 180); pic(pics.boat, -L / 2, -L * .2, L, L * .4); ctx.restore(); }
     // slide backgrounds: when both slides have one, cross over without a flash of map
     const ua = A.under, ub = B.under, both = ua[0] && ub[0] && ua[0].full && ub[0].full;
     if (f !== n || t < 1) for (const o of ua) drawItem(o, both && o.full ? 1 : dive ? 1 - part(t, .35, .7) : gone, f);
@@ -131,7 +136,7 @@
       const u = onA === null ? onB : onB === null ? onA : lerp(onA, onB, e), p5 = P5(), p = [0, 1, 2].map(i => i < 2 ? lerp(p5[i], P6[i], u) : lerp(p5[2], P6[2], u));
       const a = onA !== null && onB !== null ? 1 : dive ? (n === 4 ? part(t, .46, .68) : 1 - part(t, .32, .54)) : onB !== null ? come : gone;
       ctx.save(); ctx.globalAlpha = a; if (u > 0) { const [x, y, w, h] = card.b, q = Math.pow(u, 3), l = lerp(-300, x, q), T0 = lerp(-300, y, q), r = lerp(SW + 300, x + w, q), b = lerp(SH + 300, y + h, q); ctx.beginPath(); ctx.rect(sx(l), sy(T0), (r - l) * V[2], (b - T0) * V[2]); ctx.clip(); }
-      ctx.drawImage(pics.face, sx(p[0] + 200 * p[2]), sy(p[1] - 300 * p[2]), 2000 * p[2] * V[2], 1240 * p[2] * V[2]); ctx.restore();
+      pic(pics.face, sx(p[0] + 200 * p[2]), sy(p[1] - 300 * p[2]), 2000 * p[2] * V[2], 1240 * p[2] * V[2]); ctx.restore();
     }
     // the 63 fields: on the map, on the nose, or on the way
     const ca = A.cam, cb = B.cam, nose = (i, p) => i === 5 ? [P6[0] + p[0] * 1.2 * P6[2], P6[1] + p[1] * 1.2 * P6[2]] : p, at = (c, p) => [(p[0] - c[0]) * SW / c[2], (p[1] - c[1]) * SW / c[2]];
@@ -160,29 +165,37 @@
   }
 
   /* ---------- moving between slides ---------- */
-  let path = flight(slides[0].cam, slides[0].cam), raf = 0, started = false;
+  let path = flight(slides[0].cam, slides[0].cam), raf = 0, guard = 0, started = false, calmed = false;
   const AFTER = { 6: 1500, 7: 2700 };                            // slides that go on drawing after the camera stops
   function show(i, moving) {
+    place();
     sections.forEach((s, j) => { const on = i === j; s.classList.toggle("on", on); s.inert = !on; if (on) s.classList.toggle("fresh", moving); });
     count.textContent = `${i + 1} of ${slides.length}`; $("#prev").disabled = i === 0; $("#next").disabled = i === slides.length - 1;
     const h = $("h1,h2", sections[i]); live.textContent = `Slide ${i + 1} of ${slides.length}. ${h ? h.innerText.replace(/\s+/g, " ") : ""}`; $("#words").scrollTop = 0;
     history.replaceState(null, "", i ? `#${i + 1}` : location.pathname + location.search);
   }
   function go(i, instant) {
-    i = Math.max(0, Math.min(slides.length - 1, i)); if (i === now && started) return; cancelAnimationFrame(raf); root.classList.remove("hint");
+    i = Math.max(0, Math.min(slides.length - 1, i)); if (i === now && started) return; cancelAnimationFrame(raf); clearTimeout(guard); root.classList.remove("hint");
     from = started ? now : i; now = i; path = flight(slides[from].cam, slides[now].cam);
-    const step = now - from, calm = instant || still.matches; if (calm) { from = now; path = flight(slides[now].cam, slides[now].cam); T = 1; extra = 1; show(now, false); resize(); return; }
+    const step = now - from, calm = instant || calmed; if (calm) { from = now; path = flight(slides[now].cam, slides[now].cam); T = 1; extra = 1; show(now, false); resize(); return; }
     const focal = from + now === 7 && Math.abs(step) === 1, dur = focal ? 3300 : Math.abs(step) > 1 ? 1300 : Math.min(2400, 1500 + path.len * 420), more = step > 0 && AFTER[now] || 0, wait = dur * (focal ? .74 : .6);
     sections.forEach(s => s.classList.remove("on", "fresh")); T = 0; extra = more ? 0 : 1; let t0 = 0, told = false;
+    const finish = () => { cancelAnimationFrame(raf); clearTimeout(guard); if (!told) show(now, false); told = true; from = now; path = flight(slides[now].cam, slides[now].cam); T = 1; extra = 1; draw(); };
+    guard = setTimeout(finish, dur + more + 900);                 // if the browser stops sending frames, the slide still arrives whole
     const tick = ms => {
       t0 = t0 || ms; const d = ms - t0; T = clamp(d / dur); if (more) extra = clamp((d - dur * .94) / more); if (!told && d >= wait) { told = true; show(now, true); }
-      draw(); if (d < dur + (more ? more : 0)) raf = requestAnimationFrame(tick); else { from = now; path = flight(slides[now].cam, slides[now].cam); T = 1; extra = 1; draw(); }
+      draw(); if (d < dur + (more ? more : 0)) raf = requestAnimationFrame(tick); else finish();
     };
     raf = requestAnimationFrame(tick);
   }
   window.PLAYER = { go, at: (a, b, t, x = 1) => { cancelAnimationFrame(raf); from = a; now = b; path = flight(slides[a].cam, slides[b].cam); T = t; extra = x; draw(); } };
 
   /* ---------- hands ---------- */
+  // Many office computers have animations switched off in Windows, often without anyone choosing it. Nothing moves until the reader
+  // presses next, so on those computers the movement plays, and a button that turns it off is in view from the start.
+  const mv = $("#motion"), offer = () => { mv.hidden = !still.matches && !calmed; };
+  mv.onclick = () => { calmed = !calmed; root.classList.toggle("calm", calmed); mv.textContent = `Movement: ${calmed ? "off" : "on"}`; mv.setAttribute("aria-pressed", String(!calmed)); };
+  offer(); still.addEventListener && still.addEventListener("change", offer);
   const next = () => go(now + 1), prev = () => go(now - 1);
   $("#next").onclick = next; $("#prev").onclick = prev;
   addEventListener("keydown", e => {
@@ -201,5 +214,5 @@
   const first = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1));
   now = from = first; path = flight(slides[first].cam, slides[first].cam); show(first, false); resize(); started = true;
   if (!first) root.classList.add("hint");
-  ready.then(() => { draw(); ctx.globalAlpha = .004; for (const p of Object.values(pics)) ctx.drawImage(p, 0, 0, 40, 24); draw(); root.classList.add("ready"); });
+  ready.then(() => { if (T === 1) draw(); root.classList.add("ready"); });
 })();

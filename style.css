@@ -37,7 +37,7 @@ html:not(.js) .slide [style*="#08262E"],html:not(.js) .slide [style*="#4A5A52"]{
 #bar svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #count{font-size:15px;min-width:4.4em;text-align:center;font-variant-numeric:tabular-nums;color:var(--mist)}
 #tip .touch,.tall #tip .wide{display:none}.tall #tip .touch{display:inline}
-#tip{position:fixed;right:calc(max(14px,env(safe-area-inset-right)) + 200px);bottom:max(9px,env(safe-area-inset-bottom));height:36px;display:flex;align-items:center;padding:0 13px;background:var(--sun);color:var(--ink);font-size:16px;font-weight:700;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s;z-index:3}
+#tip{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:calc(max(9px,env(safe-area-inset-bottom)) + 44px);height:36px;display:flex;align-items:center;padding:0 13px;background:var(--sun);color:var(--ink);font-size:16px;font-weight:700;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s;z-index:3}
 .hint.ready #tip{opacity:1;visibility:visible}
 .js .slide{visibility:hidden;opacity:0;transition:opacity .16s linear,visibility 0s .16s}
 .js .slide.on{visibility:visible;opacity:1;transition:none}
@@ -74,4 +74,6 @@ html:not(.js) .slide [style*="#08262E"],html:not(.js) .slide [style*="#4A5A52"]{
 .tall #bar button{width:64px;height:52px}.tall #tip{right:auto;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));white-space:nowrap}
 /* phone on its side: picture left, words right */
 .tall.side #view{width:42%;height:100%}.tall.side #words{inset:0 0 0 42%}.tall.side #bar{left:42%}.tall.side #bar button{height:42px}.tall.side #tip{left:71%;bottom:52px}
-@media (prefers-reduced-motion:reduce){#art,#tip,.js .slide{transition-duration:.01s}.js .slide.on.fresh,.js .slide.on.fresh .t{animation:none!important}}
+#bar #motion{width:auto;padding:0 12px;font:15px/1 "Carlito",Calibri,sans-serif;white-space:nowrap}#bar [hidden]{display:none}
+.tall #bar button{flex:none}.tall #bar #motion{width:auto}.tall #bar:has(#motion:not([hidden])) button:not(#motion){width:52px}
+.calm #art,.calm #tip,.calm .slide{transition-duration:.01s}.calm .slide.on.fresh,.calm .slide.on.fresh .t{animation:none!important}
