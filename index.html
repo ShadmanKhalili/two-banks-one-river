@@ -13,6 +13,8 @@
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/vollkorn-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css?v=2">
+<script>// Open this page once with #me on your own device to stop counting your visits there.
+if (location.hash === "#me") { try { localStorage.setItem("skipgc", "t"); } catch (e) {} }</script>
 </head>
 <body>
 <main id="show">
@@ -128,5 +130,7 @@
 <div id="live" class="vh" aria-live="polite"></div>
 <script src="deck.js?v=2"></script>
 <script src="player.js?v=2"></script>
+<script data-goatcounter="https://ssk.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js"
+ crossorigin="anonymous" integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>
 </body>
 </html>
